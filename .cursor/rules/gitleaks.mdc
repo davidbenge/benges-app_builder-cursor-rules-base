@@ -1,0 +1,240 @@
+---
+alwaysApply: true
+---
+
+# Gitleaks Security Setup
+
+## Overview
+This project uses [Gitleaks](https://github.com/gitleaks/gitleaks) to prevent secrets and sensitive information from being committed to version control. Gitleaks scans your codebase for hardcoded secrets, API keys, tokens, and other sensitive data.
+
+## Initial Setup
+
+### 1. Install Gitleaks
+
+**macOS (Homebrew)**:
+```bash
+brew install gitleaks
+```
+
+**Linux**:
+```bash
+# Using wget
+wget https://github.com/gitleaks/gitleaks/releases/download/v8.18.1/gitleaks_8.18.1_linux_x64.tar.gz
+tar -xzf gitleaks_8.18.1_linux_x64.tar.gz
+sudo mv gitleaks /usr/local/bin/
+
+# Or using go
+go install github.com/gitleaks/gitleaks/v8@latest
+```
+
+**Windows (Chocolatey)**:
+```bash
+choco install gitleaks
+```
+
+**Docker**:
+```bash
+docker pull ghcr.io/gitleaks/gitleaks:latest
+```
+
+### 2. Verify Installation
+```bash
+gitleaks version
+```
+
+## Pre-commit Hook Setup
+
+### Automatic Setup (Recommended)
+Run this command in your project root to create a pre-commit hook:
+
+```bash
+./scripts/setup-gitleaks.sh
+```
+
+This script will:
+- ✅ Verify Gitleaks installation
+- ✅ Create `.gitleaks.toml` if missing
+- ✅ Install pre-commit hook
+- ✅ Make hook executable
+- ✅ Test the configuration
+
+## Usage
+
+### Scan Entire Repository
+```bash
+# Scan all files
+gitleaks detect --verbose --redact
+
+# Scan with custom config
+gitleaks detect --config .gitleaks.toml --verbose
+```
+
+### Scan Before Commit (Manual)
+```bash
+# Scan only staged files
+gitleaks protect --verbose --redact --staged
+```
+
+### Scan Specific Files
+```bash
+gitleaks detect --source . --verbose --log-opts="path/to/file.ts"
+```
+
+## What Gitleaks Detects
+
+Common patterns scanned:
+- ✅ AWS keys and secrets
+- ✅ GitHub tokens
+- ✅ Private keys (SSH, RSA, etc.)
+- ✅ API keys and tokens
+- ✅ Adobe IMS credentials
+- ✅ Database connection strings
+- ✅ OAuth tokens
+- ✅ Slack tokens
+- ✅ Stripe API keys
+- ✅ And 100+ more patterns
+
+## Handling False Positives
+
+If Gitleaks flags a false positive:
+
+**1. Add to allowlist in `.gitleaks.toml`**:
+```toml
+[allowlist]
+paths = [
+    '''path/to/safe/file\.ts$'''
+]
+```
+
+**2. Inline comment to skip**:
+```typescript
+const exampleKey = "not-a-real-key"; // gitleaks:allow
+```
+
+**3. Use regex allowlist**:
+```toml
+[allowlist]
+regexes = [
+    '''test-key-.*'''  # Ignore test keys
+]
+```
+
+## Recovery: If Secrets Are Committed
+
+If you accidentally commit secrets:
+
+**1. Immediately rotate the compromised credentials**
+
+**2. Remove from Git history**:
+```bash
+# Using git filter-repo (recommended)
+pip install git-filter-repo
+git filter-repo --invert-paths --path path/to/secret/file.txt
+
+# Or using BFG Repo-Cleaner
+java -jar bfg.jar --delete-files secret-file.txt
+```
+
+**3. Force push** (⚠️ coordinate with team):
+```bash
+git push origin --force --all
+```
+
+**4. Notify your team** to re-clone the repository
+
+## Best Practices for Secret Management
+
+### ✅ DO
+- Store secrets in `.env` file (already in `.gitignore`)
+- Use Adobe I/O environment configuration for production secrets
+- Pass secrets to actions via `app.config.yaml` inputs
+- Use Adobe App Builder State Store for non-sensitive configuration
+- Rotate credentials regularly
+- Run gitleaks before every commit
+
+### ❌ DON'T
+- Hardcode secrets in source code
+- Commit `.env` files
+- Store secrets in comments or documentation
+- Use weak or example secrets in production
+- Commit credential files (`agency.json`, `brand.json`, workspace configs)
+- Disable gitleaks without good reason
+
+## Adobe App Builder Specific Secrets
+
+Files that should NEVER be committed:
+```
+.env                      # Local environment variables
+*.json                    # Credential files
+.wskprops                 # OpenWhisk credentials
+console.json              # Adobe I/O Console credentials
+config.json               # AIO CLI configuration
+private.key               # JWT private keys
+*.pem                     # Certificate files
+*.p12                     # Certificate files
+.aio                      # AIO CLI workspace state
+```
+
+Ensure these are in `.gitignore` ✅
+
+## Cursor AI Instructions for Gitleaks
+
+When the user asks about setting up gitleaks or preventing secret leaks:
+
+1. **Guide them through installation** using the appropriate package manager for their OS
+2. **Create the pre-commit hook** using the script above
+3. **Generate `.gitleaks.toml`** with Adobe-specific rules
+4. **Update `.gitignore`** to include all Adobe App Builder credential files
+5. **Test the setup** by having them run `gitleaks detect`
+6. **Never generate code with hardcoded secrets** - always reference environment variables or config inputs
+7. **Remind them to run gitleaks** if they mention committing code with credentials
+
+## Code Generation Rules
+
+When generating code that requires credentials:
+
+### ❌ BAD - Hardcoded secret
+```typescript
+const apiKey = "1234567890abcdef";
+```
+
+### ✅ GOOD - Environment variable (Actions)
+```typescript
+// In actions
+async function main(params: { API_KEY: string }) {
+  const apiKey = params.API_KEY;
+}
+```
+
+### ✅ GOOD - Environment variable (Web UI)
+```typescript
+// In web UI (only AIO_* vars)
+const demoMode = process.env.AIO_ENABLE_DEMO_MODE === 'true';
+```
+
+### ✅ GOOD - Config file reference
+```yaml
+# app.config.yaml
+actions:
+  my-action:
+    inputs:
+      API_KEY: $API_KEY  # Injected from .env
+```
+
+## When User Mentions Committing Code
+
+If the user says they're about to commit code:
+1. Ask if they've run gitleaks scan
+2. Remind them the pre-commit hook will run automatically
+3. Suggest running `gitleaks protect --staged` manually as a double-check
+4. Verify no hardcoded secrets in the code you've generated
+
+## Resources
+
+- [Gitleaks Official Documentation](https://github.com/gitleaks/gitleaks)
+- [Gitleaks Configuration Reference](https://github.com/gitleaks/gitleaks#configuration)
+- [Adobe App Builder Security Best Practices](https://developer.adobe.com/app-builder/docs/guides/security/)
+
+---
+
+**Security is not optional. Protect your credentials. Use Gitleaks.** 🔒

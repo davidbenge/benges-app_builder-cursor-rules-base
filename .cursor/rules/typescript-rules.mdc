@@ -1,0 +1,542 @@
+---
+alwaysApply: true
+---
+# TypeScript Configuration Pattern for Adobe App Builder Projects
+
+This document describes the TypeScript configuration pattern used in Adobe App Builder projects with dual codebases (serverless actions + web UI).
+
+## Overview
+
+Adobe App Builder projects typically have **two distinct runtime environments**:
+
+1. **Actions** (`src/actions/`): Node.js serverless functions (Apache OpenWhisk/Node 22)
+2. **Web UI** (`src/dx-excshell-1/web-src/`): Browser-based React application
+
+These require **separate TypeScript configurations** because they target different environments with different module systems and APIs.
+
+---
+
+## Architecture Pattern
+
+### File Structure
+
+```
+project-root/
+├── tsconfig.base.json          # Shared base configuration
+├── tsconfig.actions.json       # Node/CommonJS config for actions
+├── tsconfig.web.json           # Browser/ESNext config for web UI
+├── tsconfig.json               # Root config (optional, for IDE)
+├── webpack-config.js           # Webpack config referencing tsconfig.actions.json
+├── src/
+│   ├── actions/               # Serverless functions (Node.js)
+│   │   ├── services/
+│   │   ├── classes/
+│   │   └── utils/
+│   ├── dx-excshell-1/
+│   │   └── web-src/           # React web application (Browser)
+│   └── shared/                # Browser-safe shared code
+└── dist/                      # Build output
+```
+
+---
+
+## Configuration Files
+
+### 1. `tsconfig.base.json` - Shared Base Configuration
+
+Contains **common compiler options** that apply to both environments.
+
+```json
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "strict": true,
+    "moduleResolution": "node",
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "forceConsistentCasingInFileNames": true
+  }
+}
+```
+
+**Key Options:**
+- **`strict: true`**: Enable all strict type-checking options
+- **`esModuleInterop: true`**: Enables default imports for CommonJS modules
+  - Example: `import aioLogger from '@adobe/aio-lib-core-logging'` ✅
+  - Instead of: `import * as aioLogger from '@adobe/aio-lib-core-logging'` ❌
+- **`moduleResolution: "node"`**: Use Node.js-style module resolution
+- **`resolveJsonModule: true`**: Allow importing `.json` files
+- **`skipLibCheck: true`**: Skip type checking of declaration files (performance)
+
+---
+
+### 2. `tsconfig.actions.json` - Node.js Actions Configuration
+
+Extends base config and targets **Node.js/CommonJS** environment.
+
+```json
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "module": "CommonJS",
+    "lib": ["ES2020"],
+    "types": ["node", "jest"],
+    "declaration": false,
+    "sourceMap": true,
+    "allowJs": true
+  },
+  "include": [
+    "src/actions/**/*.ts",
+    "src/actions/**/*.d.ts",
+    "src/actions/**/*.js"
+  ],
+  "exclude": ["node_modules", "dist"]
+}
+```
+
+**Key Characteristics:**
+
+| Option | Value | Reason |
+|--------|-------|--------|
+| `module` | `CommonJS` | OpenWhisk actions run in Node.js |
+| `lib` | `["ES2020"]` | Node.js 22 APIs only (no DOM) |
+| `types` | `["node", "jest"]` | Node.js types + Jest for testing |
+| `allowJs` | `true` | Allow importing existing JS utilities |
+| `declaration` | `false` | No need for `.d.ts` files in actions |
+
+**What This Enables:**
+- ✅ Use Node.js modules (`fs`, `path`, `http`, etc.)
+- ✅ Use Adobe I/O libraries (`@adobe/aio-lib-*`, `openwhisk`)
+- ✅ CommonJS `require()` and `module.exports`
+- ❌ No browser APIs (no `window`, `document`, etc.)
+
+---
+
+### 3. `tsconfig.web.json` - Browser/React Configuration
+
+Extends base config and targets **browser/ESNext** environment.
+
+```json
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "declaration": false,
+    "sourceMap": true
+  },
+  "include": ["src/dx-excshell-1/web-src/**/*"],
+  "exclude": ["node_modules", "dist"]
+}
+```
+
+**Key Characteristics:**
+
+| Option | Value | Reason |
+|--------|-------|--------|
+| `module` | `ESNext` | Modern ES modules for tree-shaking |
+| `lib` | `["ES2020", "DOM", "DOM.Iterable"]` | Browser APIs + modern JS |
+| `jsx` | `react-jsx"` | React 17+ JSX transform |
+| `sourceMap` | `true` | Enable debugging in browser DevTools |
+
+**What This Enables:**
+- ✅ Use browser APIs (`window`, `document`, `fetch`, etc.)
+- ✅ React components and hooks
+- ✅ Adobe React Spectrum components
+- ✅ ES6 modules (`import`/`export`)
+- ❌ No Node.js modules (no `fs`, `path`, etc.)
+- ❌ No Adobe I/O server libraries
+
+---
+
+### 4. `tsconfig.json` - Root Configuration (Optional)
+
+Optional root config for **IDE support**. Can point to either config or provide a unified view.
+
+```json
+{
+  "exclude": ["node_modules", "dist"],
+  "compilerOptions": {
+    "target": "ES6",
+    "module": "ES6",
+    "sourceMap": true,
+    "jsx": "react-jsx",
+    "allowJs": true,
+    "checkJs": false,
+    "moduleResolution": "node",
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "typeRoots": [
+      "./node_modules/@types",
+      "./src/utils",
+      "./src/types"
+    ]
+  }
+}
+```
+
+**Purpose:**
+- Provides IDE/editor with a default configuration
+- Used by VS Code, Cursor, and other editors for intellisense
+- **Not used by build process** (webpack uses specific configs)
+
+---
+
+## Webpack Configuration
+
+The `webpack-config.js` **must explicitly reference** `tsconfig.actions.json` via `ts-loader`.
+
+```javascript
+const webpack = require('webpack');
+require('dotenv').config();
+
+// Get all environment variables with AIO_ prefix
+const aioEnvVars = Object.keys(process.env)
+  .filter(key => key.startsWith('AIO_'))
+  .reduce((acc, key) => {
+    acc[`process.env.${key}`] = JSON.stringify(process.env[key]);
+    return acc;
+  }, {});
+
+module.exports = {
+    devtool: 'inline-source-map',
+    module: {
+      rules: [
+        {
+          test: /\.ts?$/,
+          exclude: /node_modules/,
+          use: {
+            loader: 'ts-loader',
+            options: {
+              configFile: 'tsconfig.actions.json'  // ← CRITICAL: Reference actions config
+            }
+          }
+        }
+      ]
+    },
+    resolve: {
+      modules: ['node_modules'],
+      extensions: ['.ts', '.js'],
+    },
+    plugins: [
+      // Only AIO_* variables are inlined; do NOT bake secrets
+      new webpack.DefinePlugin(aioEnvVars)
+    ]
+}
+```
+
+**Critical Rules:**
+1. ✅ **DO**: Reference `tsconfig.actions.json` in `ts-loader` config
+2. ✅ **DO**: Only expose `AIO_*` prefixed environment variables via DefinePlugin
+3. ❌ **DON'T**: Bake secrets into the bundle
+4. ❌ **DON'T**: Put compiler options directly in webpack config
+
+---
+
+## Environment Variable Handling
+
+### Actions (`src/actions/**`)
+
+**❌ DO NOT** read `process.env` directly in actions.
+
+```typescript
+// ❌ BAD: Reading process.env directly
+const mySecret = process.env.MY_SECRET;
+```
+
+**✅ DO** receive all runtime values via `app.config.yaml` inputs as action params.
+
+```typescript
+// ✅ GOOD: Receive via action parameters
+async function main(params: {
+  MY_SECRET: string;
+  APPLICATION_RUNTIME_INFO: string;
+  // ... other inputs
+}) {
+  const mySecret = params.MY_SECRET;
+  // ...
+}
+```
+
+**Configuration in `app.config.yaml`:**
+
+```yaml
+actions:
+  my-action:
+    function: src/actions/my-action/index.js
+    runtime: nodejs:22
+    inputs:
+      MY_SECRET: $MY_SECRET            # From .env file
+      APPLICATION_RUNTIME_INFO: $APPLICATION_RUNTIME_INFO
+```
+
+---
+
+### Web UI (`src/dx-excshell-1/web-src/**`)
+
+**❌ DO NOT** read arbitrary `process.env.*` variables.
+
+**✅ DO** only reference `AIO_*` prefixed variables (exposed via DefinePlugin).
+
+```typescript
+// ✅ GOOD: AIO_ prefixed variables are exposed
+if (process.env.AIO_ENABLE_DEMO_MODE === 'true') {
+  // Demo mode logic
+}
+
+// ❌ BAD: Non-AIO_ variables are not available
+const apiKey = process.env.API_KEY; // undefined!
+```
+
+**Why?** Only `AIO_*` variables are inlined by webpack's DefinePlugin. Other variables are NOT available in the browser bundle.
+
+---
+
+## Code Boundaries and Shared Code
+
+### Actions (`src/actions/**`)
+
+**✅ CAN**:
+- Import Node.js modules (`fs`, `path`, `http`, etc.)
+- Import Adobe I/O libraries (`@adobe/aio-lib-*`, `openwhisk`)
+- Import from `src/actions/utils/**` (JS utilities)
+- Import from `src/shared/**` (browser-safe shared code)
+
+**❌ CANNOT**:
+- Import browser APIs or DOM manipulation
+- Import React or React Spectrum components
+
+---
+
+### Web UI (`src/dx-excshell-1/web-src/**`)
+
+**✅ CAN**:
+- Import browser APIs (`window`, `document`, `fetch`)
+- Import React and React Spectrum components
+- Import from `src/shared/**` (browser-safe shared code)
+
+**❌ CANNOT**:
+- Import Node.js modules (`fs`, `path`, etc.)
+- Import Adobe I/O server libraries (`@adobe/aio-lib-*`, `openwhisk`)
+- Import from `src/actions/**` (server-side code)
+
+---
+
+
+## Type Safety Best Practices
+
+### 1. Avoid Implicit `any`
+
+```typescript
+// ❌ BAD: Implicit any
+const headers = [];
+headers.push('Content-Type');
+
+// ✅ GOOD: Explicit types
+const headers: string[] = [];
+headers.push('Content-Type');
+```
+
+---
+
+### 2. Type Error Handling
+
+```typescript
+// ❌ BAD: Implicit any in catch
+try {
+  // ...
+} catch (error) {
+  console.log(error.message);  // ← TypeScript error!
+}
+
+// ✅ GOOD: Explicit unknown type
+try {
+  // ...
+} catch (error: unknown) {
+  if (error instanceof Error) {
+    console.log(error.message);
+  } else {
+    console.log('Unknown error', error);
+  }
+}
+```
+
+---
+
+### 3. Use Default Imports with `esModuleInterop`
+
+With `esModuleInterop: true` in base config:
+
+```typescript
+// ✅ GOOD: Default import for CommonJS libraries
+import aioLogger from '@adobe/aio-lib-core-logging';
+
+// ❌ BAD: Namespace import (old style)
+import * as aioLogger from '@adobe/aio-lib-core-logging';
+```
+
+---
+
+## Build Commands
+
+### Actions Only
+
+```bash
+aio app run -e application --no-serve
+```
+
+- Builds and deploys serverless actions only
+- No web UI server
+- Uses `tsconfig.actions.json` via webpack
+
+---
+
+### Web UI Only
+
+```bash
+aio app run -e dx/excshell/1 --no-actions
+```
+
+- Builds and serves web UI only
+- No action deployment
+- Uses `tsconfig.web.json` (via parcel or webpack)
+
+---
+
+### Both (Full App)
+
+```bash
+aio app run
+```
+
+- Builds both actions and web UI
+- Starts local development server
+- Hot reloading for both components
+
+---
+
+## Migration Checklist
+
+If migrating an existing project to this pattern:
+
+### Step 1: Create Base Config
+
+- [ ] Create `tsconfig.base.json` with shared options
+- [ ] Enable `strict: true`, `esModuleInterop: true`
+- [ ] Set `target: "ES2020"`, `moduleResolution: "node"`
+
+### Step 2: Create Actions Config
+
+- [ ] Create `tsconfig.actions.json` extending base
+- [ ] Set `module: "CommonJS"`, `lib: ["ES2020"]`
+- [ ] Include `src/actions/**/*.ts`
+- [ ] Add `types: ["node", "jest"]`
+
+### Step 3: Create Web Config
+
+- [ ] Create `tsconfig.web.json` extending base
+- [ ] Set `module: "ESNext"`, `lib: ["ES2020", "DOM", "DOM.Iterable"]`
+- [ ] Set `jsx: "react-jsx"`
+- [ ] Include `src/dx-excshell-1/web-src/**/*`
+
+### Step 4: Update Webpack
+
+- [ ] Update `webpack-config.js` to reference `tsconfig.actions.json`
+- [ ] Ensure `ts-loader` uses `configFile: 'tsconfig.actions.json'`
+- [ ] Verify DefinePlugin only exposes `AIO_*` variables
+
+### Step 5: Fix Imports
+
+- [ ] Convert namespace imports to default imports (with `esModuleInterop`)
+- [ ] Move Node.js-specific code out of `src/shared/`
+- [ ] Add type annotations to eliminate implicit `any`
+
+### Step 6: Test
+
+- [ ] Run `npm run build` and verify no errors
+- [ ] Test actions locally: `aio app run -e application --no-serve`
+- [ ] Test web UI locally: `aio app run -e dx/excshell/1 --no-actions`
+- [ ] Run tests: `npm test`
+
+---
+
+## Common Pitfalls
+
+### ❌ Pitfall 1: Importing Node.js modules in web code
+
+```typescript
+// In src/dx-excshell-1/web-src/components/MyComponent.tsx
+import fs from 'fs';  // ❌ Will fail at build time!
+```
+
+**Fix:** Keep Node.js imports in `src/actions/` only.
+
+---
+
+### ❌ Pitfall 2: Not referencing tsconfig in webpack
+
+```javascript
+// webpack-config.js
+use: {
+  loader: 'ts-loader',
+  // ❌ Missing configFile option!
+}
+```
+
+**Fix:**
+
+```javascript
+use: {
+  loader: 'ts-loader',
+  options: {
+    configFile: 'tsconfig.actions.json'  // ✅
+  }
+}
+```
+
+---
+
+### ❌ Pitfall 3: Reading process.env in actions
+
+```typescript
+// src/actions/my-action/index.ts
+async function main() {
+  const secret = process.env.MY_SECRET;  // ❌ Won't work in OpenWhisk!
+}
+```
+
+**Fix:**
+
+```typescript
+async function main(params: { MY_SECRET: string }) {
+  const secret = params.MY_SECRET;  // ✅ Passed from app.config.yaml
+}
+```
+
+---
+
+## Summary
+
+| Aspect | Actions (`tsconfig.actions.json`) | Web UI (`tsconfig.web.json`) |
+|--------|-----------------------------------|------------------------------|
+| **Module System** | CommonJS | ESNext |
+| **Runtime** | Node.js 22 (OpenWhisk) | Browser |
+| **Lib** | ES2020 | ES2020 + DOM + DOM.Iterable |
+| **Can Use** | Node.js APIs, Adobe I/O libs | Browser APIs, React, Spectrum |
+| **Cannot Use** | Browser APIs | Node.js APIs, Server libs |
+| **Inputs** | Via `app.config.yaml` params | Via `AIO_*` env vars only |
+| **Build Tool** | Webpack (referencing tsconfig) | Parcel or Webpack |
+| **JSX** | N/A | `react-jsx` |
+
+---
+
+## References
+
+- **TypeScript Handbook**: https://www.typescriptlang.org/docs/handbook/
+- **Adobe App Builder Docs**: https://developer.adobe.com/app-builder/docs/
+- **OpenWhisk Actions**: https://openwhisk.apache.org/documentation.html
+- **React Spectrum**: https://react-spectrum.adobe.com/
+

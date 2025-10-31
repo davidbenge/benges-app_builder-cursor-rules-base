@@ -1,0 +1,89 @@
+title = "Adobe App Builder Gitleaks Configuration"
+
+[extend]
+# Use default gitleaks rules (AWS, GitHub, SSH keys, etc.)
+useDefault = true
+
+# Adobe-specific secret patterns
+[[rules]]
+id = "adobe-api-key"
+description = "Adobe API Key"
+regex = '''(?i)(adobe[_-]?api[_-]?key|x-api-key)\s*[:=]\s*['"]?[a-f0-9]{32,}['"]?'''
+tags = ["adobe", "api-key"]
+
+[[rules]]
+id = "adobe-ims-client-secret"
+description = "Adobe IMS Client Secret"
+regex = '''(?i)(client[_-]?secret|ims[_-]?secret)\s*[:=]\s*['"]?[a-f0-9-]{36,}['"]?'''
+tags = ["adobe", "client-secret"]
+
+[[rules]]
+id = "adobe-jwt-secret"
+description = "Adobe JWT Secret / Private Key"
+regex = '''(?i)(jwt[_-]?secret|private[_-]?key)\s*[:=]\s*['"]?[A-Za-z0-9+/=]{100,}['"]?'''
+tags = ["adobe", "jwt"]
+
+[[rules]]
+id = "openwhisk-auth"
+description = "OpenWhisk Auth Token"
+regex = '''(?i)(ow[_-]?auth|openwhisk[_-]?auth|__OW_API_KEY)\s*[:=]\s*['"]?[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}:[A-Za-z0-9+/=]{64,}['"]?'''
+tags = ["openwhisk", "auth"]
+
+[[rules]]
+id = "adobe-access-token"
+description = "Adobe Access Token"
+regex = '''(?i)(access[_-]?token|bearer[_-]?token)\s*[:=]\s*['"]?eyJ[A-Za-z0-9_-]*\.eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*['"]?'''
+tags = ["adobe", "jwt", "token"]
+
+[[rules]]
+id = "azure-openai-key"
+description = "Azure OpenAI API Key"
+regex = '''(?i)(az[_-]?oai[_-]?key|azure[_-]?openai[_-]?key|AZURE_OPENAI_API_KEY)\s*[:=]\s*['"]?[a-f0-9]{32}['"]?'''
+tags = ["azure", "openai", "api-key"]
+
+[[rules]]
+id = "postgres-connection-string"
+description = "PostgreSQL Connection String"
+regex = '''postgres(?:ql)?://[a-zA-Z0-9_-]+:[a-zA-Z0-9_!@#$%^&*()-+=\[\]{}|;:,.<>?]+@[a-zA-Z0-9.-]+:\d+/[a-zA-Z0-9_-]+'''
+tags = ["database", "postgres", "connection-string"]
+
+# Allowlist configuration
+[allowlist]
+description = "Files and patterns that are safe to ignore"
+
+# Safe paths that may contain example credentials or documentation
+paths = [
+    '''\.cursor/rules/.*\.mdc$''',
+    '''\.gitleaks\.toml$''',
+    '''\.env\.example$''',
+    '''^env\.example$''',
+    '''^docs/''',
+    '''^README\.md$''',
+    '''^test/.*mock.*\.ts$''',
+    '''^test/.*fixture.*\.json$''',
+    '''^test/.*stub.*\.ts$''',
+]
+
+# Safe regex patterns (example/dummy values)
+regexes = [
+    '''example\.com''',
+    '''your-api-key-here''',
+    '''your-client-secret-here''',
+    '''your-.*-here''',
+    '''xxx+''',
+    '''PLACEHOLDER''',
+    '''dummy-.*''',
+    '''test-.*-key''',
+    '''fake-.*''',
+    '''mock-.*''',
+    '''<YOUR_.*>''',
+    '''\$\{.*\}''',  # Environment variable references like ${API_KEY}
+    '''\$[A-Z_]+''',  # Shell variable references like $API_KEY
+]
+
+# Allowlist specific commits (if needed for history cleanup)
+commits = []
+
+# Stopwords that indicate false positives
+stopwords = []
+

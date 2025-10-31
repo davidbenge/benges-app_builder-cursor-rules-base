@@ -1,0 +1,214 @@
+---
+alwaysApply: true
+---
+### ✅ **Storage Deep Dive**
+- **State Store**:
+  - **Purpose**: Lightweight key-value store for app state (e.g., ingestion progress, config flags).
+  - **Rules**:
+    - Max size per key ~64KB.
+    - Use for **non-sensitive**, small data only.
+    - TTL optional; clean up stale keys.
+  - **Example**:
+    ```js
+    const { state } = require('@adobe/aio-lib-state');
+    await state.put('ingestStatus', { lastRun: Date.now(), processed: 120 });
+    ```
+- **Binary Store**:
+  - **Purpose**: Store large files (images, manifests, logs).
+  - **Rules**:
+    - Use signed URLs for upload/download.
+    - Avoid storing secrets or PII.
+    - Clean up old blobs to control cost.
+  - **Example**:
+    ```js
+    const { files } = require('@adobe/aio-lib-files');
+    await files.write('manifest.jsonl', Buffer.from(manifestData));
+    ```
+
+---
+
+### ✅ **Custom Events Deep Dive**
+- **Spec**: Adobe Events follow https://cloudevents.io/.
+- **Core Attributes**:
+  - `id`: Unique event ID.
+  - `source`: Origin of event (e.g., `app-builder/odp-ingest`).
+  - `type`: Event type (e.g., `odp.page.deployed`).
+  - `time`: ISO timestamp.
+- **Usage**:
+  - Publish event when new ODP pages deploy:
+    ```js
+    const { events } = require('@adobe/aio-lib-events');
+    await events.publish({
+      id: 'evt-123',
+      source: 'odp-pipeline',
+      type: 'odp.page.deployed',
+      data: { url: 'https://cdn.appbuilder.net/odp/page1' }
+    });
+    ```
+- **Rules**:
+  - Use journaling for replay.
+  - Secure with IMS tokens.
+  - Validate against CloudEvents schema.
+
+---
+
+### ✅ **References**
+- [Adobe App Builder Overview](https://developer.adobe.com/app-builder/)
+- https://cloudevents.io/
+- [App Builder Storage](https://developer.adobe.com/app-builder/)
+- https://developer.adobe.com/events/docs/
+- https://developer.adobe.com/api-mesh/docs/
+- https://react-spectrum.adobe.com/
+
+---
+
+👉 Do you want me to **turn this into a visual grid diagram (Mermaid)** for quick reference, or **generate a JSON/YAML snippet** for Cursor rules that includes these capabilities with descriptions and links?
+the global openwhisk micro services are stored at src/actions folder
+the actions are cncf cloud native functions built using Adobe App Builder which is built on the Apache OpenWhisk platform and is using javascript engine.
+
+The openwhisk services configuration lives at app.config.yaml or ext.config.yaml and the openwhisk runtimeManifest is defined in that target yaml file under the section runtimeManifest:
+
+apache openwhisk actions live in src/actions and run in a node 22 flavored containder 
+and we have on to many standalone jam stack apps or extension points for our products.
+Here’s a consolidated **table of all known Adobe App Builder product extension IDs** and their purposes, based on official documentation and common usage patterns:
+
+### **Adobe App Builder Extension IDs**
+
+| **Extension Point**                | **Extension ID**                     | **Purpose / Description**                                                                 |
+|------------------------------------|--------------------------------------|-------------------------------------------------------------------------------------------|
+| **Experience Cloud Shell**         | `dx/excshell/1`                     | Embed SPAs into the Adobe Experience Cloud UI shell (navigation bar + integrated apps).   |
+| **AEM Asset Compute Worker**       | `dx/asset-compute/worker/1`         | Implement custom asset processing profiles in AEM Asset Microservices.                   |
+| **AEM Asset Compute (Legacy)**     | `dx/asset-compute/worker`           | Older format (pre-versioned); replaced by `/1`.                                          |
+| **Commerce Admin UI Extension**    | `dx/commerce/admin-ui/1`            | Extend Adobe Commerce Admin interface with custom panels or workflows.                   |
+| **Commerce Checkout Extension**    | `dx/commerce/checkout-ui/1`         | Inject custom UI or logic into Adobe Commerce checkout flow.                              |
+| **Workfront Custom Tab**           | `dx/workfront/custom-tab/1`         | Add custom tabs or dashboards inside Adobe Workfront UI.                                  |
+| **Workfront Event Listener**       | `dx/workfront/event-listener/1`     | Subscribe to Workfront events for automation or integrations.                             |
+| **Experience Platform UI Module**  | `dx/aep/ui-module/1`                | Extend Adobe Experience Platform interface with custom modules or widgets.                |
+| **Target Custom Workflow**         | `dx/target/workflow/1`              | Add custom steps or integrations into Adobe Target workflows.                             |
+| **Analytics Workspace Panel**      | `dx/analytics/workspace-panel/1`    | Create custom panels or visualizations in Adobe Analytics Workspace.                      |
+
+---
+
+### **Patterns**
+- All IDs follow the format:  
+  `dx/<product>/<feature>/<version>`  
+  Example: `dx/excshell/1` → Experience Cloud Shell v1.
+- Versioning (`/1`) ensures forward compatibility.
+
+---
+
+### **Where They’re Used**
+- In `app.config.yaml` under `extensions:` section:
+```yaml
+extensions:
+  dx/excshell/1:
+    $include: ./dx-excshell-1/ext.config.yaml
+  dx/asset-compute/worker/1:
+    operations:
+      workerProcess:
+        - type: action
+          impl: dx-asset-compute-worker-1/myworker
+```
+
+---
+
+# App Builder engineering rules (actions + web)
+- Actions webpack:
+  - `webpack-config.js` must reference `tsconfig.actions.json` via `ts-loader` `configFile`. Keep DefinePlugin limited to `AIO_*` envs only; do not bake secrets. Runtime inputs come from `app.config.yaml`.
+- Module interop:
+  - With `esModuleInterop` enabled, use default imports for CommonJS libs. Example: `import aioLogger from '@adobe/aio-lib-core-logging';` (not `import * as aioLogger`).
+- Strict typing:
+  - Avoid implicit `any`. Type arrays like `const requiredHeaders: string[] = []`. In `catch`, use `catch (error: unknown)` and cast as needed.
+- Actions and web boundaries:
+  - Do not import Node-only modules (e.g., `openwhisk`, `@adobe/aio-lib-*`) from `src/dx-excshell-1/**`.
+  - If code must be shared, place types/models under `src/shared/**` and ensure they are browser-safe.
+- JS utilities in actions:
+  - It is acceptable to import existing JS utils from `src/actions/utils/**` (JS is allowed by the actions tsconfig). Prefer adding minimal `.d.ts` shims when adding new utils.
+- Tests location:
+  - Place all tests under the root `test/` directory.
+- React Spectrum in web:
+  - Use Adobe React Spectrum components for UI work. Follow official patterns and accessibility guidance.
+
+# App Builder platform capibilitys 
+Here’s a **detailed breakdown of Adobe App Builder internal stack capabilities** with **examples, usage rules, and authoritative references**, including the deeper dive you requested on **Storage** and **Custom Events**.
+
+---
+
+## ✅ **Adobe App Builder Internal Stack Capabilities (Detailed Grid)**
+
+| **Capability**            | **Description**                                                                 | **Usage Example**                                                                 | **Rules / Best Practices**                                                                 | **References** |
+|---------------------------|---------------------------------------------------------------------------------|-----------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------|---------------|
+| **I/O Runtime**           | Serverless compute platform for running Node.js actions and sequences.          | Implement a retrieval action for RAG: `aio app add action retrieve`              | Keep actions stateless; max payload ~10MB; avoid long-running jobs (>60s).               | https://developer.adobe.com/runtime/docs/ |
+| **Custom Events**         | Event-driven architecture using https://cloudevents.io/ spec.    | Trigger ingestion when new ODP pages deploy: `aio event publish`                 | Use **journaling** for replay; include `source`, `type`, `id` per CloudEvents spec; secure with IMS tokens. | https://developer.adobe.com/events/docs/ |
+| **API Mesh**              | API orchestration layer combining Adobe + third-party APIs into a single graph. | Aggregate AEM Assets + Postgres API for SPA queries.                             | Define schema in `mesh.config.yaml`; avoid over-fetching; secure endpoints via IMS.      | https://developer.adobe.com/api-mesh/docs/ |
+| **React Spectrum UI**     | Adobe’s design system for SPAs with consistent UX.                              | Build an ODP dashboard with Spectrum components: `npm install @adobe/react-spectrum` | Follow Spectrum accessibility guidelines; use provided themes for consistency.           | https://react-spectrum.adobe.com/ |
+| **App Builder CLI (AIO)** | CLI for scaffolding, deploying, and managing apps.                              | `aio app init`, `aio app deploy --workspace=Stage`                               | Use workspaces for isolation; store IMS credentials securely; automate via CI/CD.        | [AIO CLI](https://developer.adobe.com/app-builder/) |
+| **Workspaces**            | Environment isolation (Dev, Stage, Prod).                                       | Deploy to Stage before Production: `aio app deploy --workspace=Stage`            | Map GitHub branches to workspaces; enforce approval gates for Prod.                      | [Workspaces](https://developer.adobe.com/app-builder/) |
+| **App Assurance**         | Built-in security, compliance, and identity management.                         | IMS OAuth for SPA login; JWT for Runtime actions.                                | Rotate IMS credentials; enforce least privilege; enable audit logging.                   | [App Assurance](https://developer.adobe.com/app-builder/) |
+| **Storage**               | Persistent storage for apps: **State Store** and **Binary Store**.              | State Store: Save ingestion job status; Binary Store: Upload manifest.jsonl.     | **State Store**: Key-value pairs; max size ~64KB; use for config/state only.<br>**Binary Store**: For large files (images, manifests); use signed URLs; avoid storing secrets. | [Storage Docs](https://developer.adobe.com/app-builder/) |
+| **CI/CD Integration**     | GitHub Actions templates for automated build and deploy.                        | Deploy SPA + Runtime after PR merge.                                             | Use `aio-cli-setup-action`; store secrets in GitHub Encrypted Secrets; validate before deploy. | [CI/CD Guide](https://developer.adobe.com/app-builder/) |
+| **Secrets Management**    | Secure storage of credentials and environment variables.                        | Store `AZ_OAI_KEY` in App Builder env vars.                                      | Never hardcode secrets; rotate regularly; use Adobe IMS for identity.                    | [Secrets](https://developer.adobe.com/app-builder/) |
+| **Logging & Monitoring**  | Runtime logs and Adobe Assurance for observability.                             | `aio app logs` to debug ingestion failures.                                      | Enable structured logging; avoid sensitive data in logs; integrate with Adobe Assurance. | [Logging](https://developer.adobe.com/app-builder/) |
+| **Extension Framework**   | Extension points for Adobe products.                                            | `dx/excshell/1` for Experience Cloud Shell; `dx/asset-compute/worker/1` for AEM. | Follow extension config schema; version your extensions; validate with `aio app test`.   | [Extensions](https://developer.adobe.com/app-builder/) |
+
+---
+
+### ✅ **Storage Deep Dive**
+- **State Store**:
+  - **Purpose**: Lightweight key-value store for app state (e.g., ingestion progress, config flags).
+  - **Rules**:
+    - Max size per key ~64KB.
+    - Use for **non-sensitive**, small data only.
+    - TTL optional; clean up stale keys.
+    - max ttl is 24 hours
+  - **Example**:
+    ```js
+    const { state } = require('@adobe/aio-lib-state');
+    await state.put('ingestStatus', { lastRun: Date.now(), processed: 120 });
+    ```
+- **Binary Store**:
+  - **Purpose**: Store large files (images, manifests, logs).
+  - **Rules**:
+    - Use signed URLs for upload/download.
+    - Avoid storing secrets or PII.
+    - Clean up old blobs to control cost.
+  - **Example**:
+    ```js
+    const { files } = require('@adobe/aio-lib-files');
+    await files.write('manifest.jsonl', Buffer.from(manifestData));
+    ```
+
+---
+
+### ✅ **Custom Events Deep Dive**
+- **Spec**: Adobe Events follow https://cloudevents.io/.
+- **Core Attributes**:
+  - `id`: Unique event ID.
+  - `source`: Origin of event (e.g., `app-builder/odp-ingest`).
+  - `type`: Event type (e.g., `odp.page.deployed`).
+  - `time`: ISO timestamp.
+- **Usage**:
+  - Publish event when new ODP pages deploy:
+    ```js
+    const { events } = require('@adobe/aio-lib-events');
+    await events.publish({
+      id: 'evt-123',
+      source: 'odp-pipeline',
+      type: 'odp.page.deployed',
+      data: { url: 'https://cdn.appbuilder.net/odp/page1' }
+    });
+    ```
+- **Rules**:
+  - Use journaling for replay.
+  - Secure with IMS tokens.
+  - Validate against CloudEvents schema.
+
+---
+
+### ✅ **References**
+- [Adobe App Builder Overview](https://developer.adobe.com/app-builder/)
+- https://cloudevents.io/
+- [App Builder Storage](https://developer.adobe.com/app-builder/)
+- https://developer.adobe.com/events/docs/
+- https://developer.adobe.com/api-mesh/docs/
+- https://react-spectrum.adobe.com/

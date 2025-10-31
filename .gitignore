@@ -1,0 +1,64 @@
+# Dependencies
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Build outputs
+dist/
+build/
+out/
+
+# Secrets and credentials (CRITICAL - NEVER COMMIT)
+.env
+.env.*
+!.env.example
+*.json
+!package.json
+!package-lock.json
+!tsconfig*.json
+!.gitleaks.toml
+.wskprops
+console.json
+config.json
+private.key
+*.pem
+*.p12
+.aio
+
+# Adobe App Builder workspace configs (CRITICAL - CONTAIN CREDENTIALS)
+agency.json
+brand.json
+workspace.json
+*-workspace.json
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Test coverage
+coverage/
+.nyc_output/
+*.lcov
+
+# Logs
+logs/
+*.log
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Debug files
+.env.local
+.env.*.local
+
